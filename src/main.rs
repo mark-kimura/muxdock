@@ -67,6 +67,8 @@ struct App {
     pending_width: Option<(f32, u32)>,
     /// Window width being dragged to via the edge tab (collapsed mode only).
     drag_target: Option<f32>,
+    /// The project row under the pointer in the last frame; only that row shows its folder button.
+    hovered_row: Option<PathBuf>,
 }
 
 impl App {
@@ -583,7 +585,11 @@ impl App {
             }
 
             // Whatever space is left below the list: right-click for the ordering menu.
-            let leftover = egui::vec2(ui.available_width(), ui.available_height().max(60.0));
+            // When the list fits, this fills exactly the space that is left, minus one pixel so the list
+            // never counts as taller than the panel (that made the scroll bar appear with nothing to scroll).
+            // When the list is already taller than the panel, a 60-pixel strip is added below it.
+            let left = ui.available_height();
+            let leftover = egui::vec2(ui.available_width(), if left > 1.0 { left - 1.0 } else { 60.0 });
             let (_, resp) = ui.allocate_exact_size(leftover, egui::Sense::click());
             resp.context_menu(|ui| self.sort_menu(ui));
         });
@@ -622,8 +628,10 @@ impl App {
         let mut toggle = false;
         let mut clicked = false;
         let mut double = false;
+        let mut open_folder = false;
+        let show_folder = self.hovered_row.as_ref() == Some(key);
 
-        ui.horizontal(|ui| {
+        let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if session.is_some() {
                 let arrow = if open { "⏷" } else { "⏵" };
@@ -654,15 +662,58 @@ impl App {
                 ),
             };
             let hover = if self.settings.sort == SortMode::Manual { format!("{hover}\nDrag: reorder") } else { hover };
-            let resp = Self::row_label(ui, is_sel, text).on_hover_text(hover);
-            if resp.clicked() {
-                clicked = true;
+            // Folder button at the right end of the row; the name fills the space to its left.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Keep the button clear of the scroll bar, which is drawn over the right edge of the list.
+                ui.add_space(12.0);
+                // The space is always reserved so the name does not shift when the button appears.
+                let size = egui::vec2(24.0, ui.spacing().interact_size.y);
+                let sense = if show_folder { egui::Sense::click() } else { egui::Sense::hover() };
+                let (rect, resp) = ui.allocate_exact_size(size, sense);
+                if show_folder {
+                    // Pointer on the button: brighter icon on a light background, and a hand cursor.
+                    let on = resp.hovered();
+                    if on {
+                        ui.painter().rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "📁",
+                        egui::FontId::proportional(16.0),
+                        if on { egui::Color32::WHITE } else { QUIET_TEXT },
+                    );
+                    if resp.on_hover_text(format!("Open {}", p.path.display())).clicked() {
+                        open_folder = true;
+                    }
+                }
+                let resp = Self::row_label(ui, is_sel, text).on_hover_text(hover);
+                if resp.clicked() {
+                    clicked = true;
+                }
+                if resp.double_clicked() {
+                    double = true;
+                }
+                resp.context_menu(|ui| self.project_menu(ui, key));
+            });
+        })
+        .response;
+
+        // Remember whether the pointer is on this row; redraw once when that changes so the button appears.
+        let on_row = ui.rect_contains_pointer(row.rect);
+        if on_row != show_folder {
+            if on_row {
+                self.hovered_row = Some(key.clone());
+            } else if show_folder {
+                self.hovered_row = None;
             }
-            if resp.double_clicked() {
-                double = true;
-            }
-            resp.context_menu(|ui| self.project_menu(ui, key));
-        });
+            ui.ctx().request_repaint();
+        }
+
+        if open_folder {
+            self.open_folder(&p.path);
+        }
 
         if toggle {
             if let Some(n) = session {

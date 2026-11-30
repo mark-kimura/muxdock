@@ -68,7 +68,7 @@ cd muxdock
 open target/Muxdock.app   # or drag it into /Applications
 ```
 
-Sessions open in iTerm2 if it is installed, otherwise in Terminal. Set "Terminal program" in Settings to `Terminal`, `iTerm`, `kitty`, `alacritty`, or `wezterm` to choose. The first time, macOS asks for permission to control Terminal or iTerm; allow it. "Open folder" opens Finder. Config lives in `~/Library/Application Support/muxdock/`.
+Sessions open in iTerm2 if it is installed, otherwise in Terminal. Set "Terminal program" in Settings to `Terminal`, `iTerm`, `kitty`, `alacritty`, or `wezterm` to choose. The first time, macOS asks for permission to control Terminal or iTerm; allow it. The folder icon at the right end of each project row (or "Open folder" in the right-click menu) opens the project folder in Finder. Config lives in `~/Library/Application Support/muxdock/`.
 
 ## Settings
 
