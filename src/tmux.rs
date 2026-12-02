@@ -261,6 +261,102 @@ pub fn send_line(target: &str, line: &str) -> Result<(), String> {
     run(&["send-keys", "-t", target, "Enter"]).map(|_| ())
 }
 
+/// One pane (a terminal area inside a window) of a session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pane {
+    /// tmux's unique pane id, such as "%12". Usable as a target.
+    pub id: String,
+    pub window: u32,
+    pub window_name: String,
+    pub pane_index: u32,
+    /// How many panes the pane's window has.
+    pub panes_in_window: u32,
+    /// The program in the foreground of the pane.
+    pub command: String,
+    /// True while the pane is in copy mode (scrolling), where typed keys go to tmux instead of the program.
+    pub in_mode: bool,
+    /// True when the pane's own process is a shell and that shell is in the foreground,
+    /// that is, waiting at its prompt with no program or script running.
+    pub at_prompt: bool,
+}
+
+/// Programs treated as interactive shells.
+const SHELLS: &[&str] = &["bash", "zsh", "sh", "dash", "fish", "ksh", "mksh", "tcsh", "csh", "nu"];
+
+fn is_shell_name(cmd: &str) -> bool {
+    // Login shells can appear with a leading dash, such as "-zsh".
+    SHELLS.contains(&cmd.trim_start_matches('-'))
+}
+
+/// For each process id, the process group that is in the foreground of its terminal.
+/// Empty if `ps` cannot be run.
+fn foreground_groups(pids: &[u32]) -> std::collections::HashMap<u32, u32> {
+    let mut map = std::collections::HashMap::new();
+    if pids.is_empty() {
+        return map;
+    }
+    let list = pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
+    let Ok(out) = Command::new("ps").args(["-o", "pid=,tpgid=", "-p", &list]).stdin(Stdio::null()).output() else {
+        return map;
+    };
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let mut f = line.split_whitespace();
+        if let (Some(Ok(pid)), Some(Ok(tpgid))) = (f.next().map(str::parse), f.next().map(str::parse)) {
+            map.insert(pid, tpgid);
+        }
+    }
+    map
+}
+
+/// Every pane of the session, in window order.
+pub fn list_session_panes(session: &str) -> Result<Vec<Pane>, String> {
+    // The window name goes last because it may contain any character.
+    let fmt = "#{pane_id}\t#{pane_pid}\t#{window_index}\t#{pane_index}\t#{window_panes}\t#{pane_in_mode}\t#{pane_current_command}\t#{window_name}";
+    let text = run(&["list-panes", "-s", "-t", session, "-F", fmt])?;
+    let rows: Vec<(Pane, u32)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.splitn(8, '\t');
+            let id = f.next()?.to_string();
+            let pid: u32 = f.next()?.parse().ok()?;
+            Some((
+                Pane {
+                    id,
+                    window: f.next()?.parse().ok()?,
+                    pane_index: f.next()?.parse().ok()?,
+                    panes_in_window: f.next()?.parse().ok()?,
+                    in_mode: f.next()? == "1",
+                    command: f.next()?.to_string(),
+                    window_name: f.next().unwrap_or("").to_string(),
+                    at_prompt: false,
+                },
+                pid,
+            ))
+        })
+        .collect();
+    let groups = foreground_groups(&rows.iter().map(|(_, pid)| *pid).collect::<Vec<_>>());
+    Ok(rows
+        .into_iter()
+        .map(|(mut p, pid)| {
+            // A shell running a script also shows the shell's name, so the name alone is not enough:
+            // the shell must also own the terminal's foreground. If `ps` gave no answer, the name decides.
+            let foreground = groups.get(&pid).map(|g| *g == pid).unwrap_or(true);
+            p.at_prompt = is_shell_name(&p.command) && foreground;
+            p
+        })
+        .collect())
+}
+
+/// Ask the shell in a pane to exit, as if typed at its keyboard: leave copy mode, clear any
+/// half-typed line (Ctrl-U), then type `exit` and Enter.
+pub fn exit_shell(pane: &Pane) -> Result<(), String> {
+    if pane.in_mode {
+        run(&["send-keys", "-t", &pane.id, "-X", "cancel"])?;
+    }
+    run(&["send-keys", "-t", &pane.id, "C-u"])?;
+    send_line(&pane.id, "exit")
+}
+
 /// The attach command as one shell line, with the session name single-quoted for the shell.
 #[cfg(target_os = "macos")]
 fn attach_shell_line(name: &str) -> String {

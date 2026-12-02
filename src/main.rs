@@ -33,6 +33,9 @@ enum Dialog {
     RenameWindow { session: String, index: u32, text: String },
     NewWindow { session: String, name: String },
     KillSession(String),
+    /// End a session by closing its windows normally. `started` is set once the user confirms;
+    /// `sent_to` holds the panes that have already been sent `exit`, so each is asked only once.
+    EndSession { name: String, started: bool, sent_to: HashSet<String> },
     KillWindow { session: String, index: u32 },
 }
 
@@ -69,6 +72,8 @@ struct App {
     drag_target: Option<f32>,
     /// The project row under the pointer in the last frame; only that row shows its folder button.
     hovered_row: Option<PathBuf>,
+    /// Panes of the session in an open "End session" dialog, reloaded on every refresh.
+    end_panes: Vec<tmux::Pane>,
 }
 
 impl App {
@@ -173,6 +178,38 @@ impl App {
             (Some(s), None) => tmux::capture_pane(s).unwrap_or_default(),
             (None, _) => String::new(),
         };
+
+        self.end_session_step();
+    }
+
+    /// While an "End session" dialog is open: reload the session's panes and, once the user has
+    /// confirmed, type `exit` into each shell at its prompt that has not been asked before. This
+    /// also closes shells left behind when the user quits a program. When the session no longer
+    /// exists, the dialog closes.
+    fn end_session_step(&mut self) {
+        let Some(Dialog::EndSession { name, started, sent_to }) = &mut self.dialog else { return };
+        if !self.sessions.iter().any(|s| s.name == *name) {
+            let msg = format!("Session “{name}” ended");
+            self.dialog = None;
+            self.end_panes.clear();
+            self.note(msg);
+            return;
+        }
+        self.end_panes = tmux::list_session_panes(name).unwrap_or_default();
+        let mut err = None;
+        if *started {
+            for p in &self.end_panes {
+                if !p.at_prompt || !sent_to.insert(p.id.clone()) {
+                    continue;
+                }
+                if let Err(e) = tmux::exit_shell(p) {
+                    err = Some(e);
+                }
+            }
+        }
+        if let Some(e) = err {
+            self.fail(e);
+        }
     }
 
     fn windows_of(&self, session: &str) -> &[Window] {
@@ -459,6 +496,15 @@ impl App {
         if attached && ui.button("⏏  Close terminals (keep running)").clicked() {
             let r = tmux::detach_clients(name);
             self.apply(r, "Terminals closed; the session keeps running");
+            ui.close_menu();
+        }
+        if ui
+            .button("⏻  End session…")
+            .on_hover_text("Close each window normally: Muxdock types “exit” into the shells, and you quit other programs yourself")
+            .clicked()
+        {
+            self.dialog = Some(Dialog::EndSession { name: name.into(), started: false, sent_to: HashSet::new() });
+            self.end_session_step();
             ui.close_menu();
         }
         ui.separator();
@@ -1009,8 +1055,10 @@ impl App {
             Dialog::RenameWindow { .. } => "Rename window",
             Dialog::NewWindow { .. } => "New window",
             Dialog::KillSession(_) => "Kill session?",
+            Dialog::EndSession { .. } => "End session",
             Dialog::KillWindow { .. } => "Kill window?",
         };
+        let mut step_now = false;
 
         egui::Window::new(title)
             .collapsible(false)
@@ -1157,6 +1205,61 @@ impl App {
                             }
                         });
                     }
+                    Dialog::EndSession { name, started, sent_to } => {
+                        ui.set_max_width(440.0);
+                        let (ready, busy): (Vec<&tmux::Pane>, Vec<&tmux::Pane>) =
+                            self.end_panes.iter().partition(|p| p.at_prompt);
+                        if *started {
+                            ui.label(format!("Ending “{name}”. The session ends when its last window closes."));
+                        } else {
+                            ui.label(format!("End the session “{name}” by closing each window normally?"));
+                            ui.label(
+                                egui::RichText::new(
+                                    "Muxdock types “exit” into each shell that is waiting at its prompt. \
+                                     Other programs keep running until you quit them; \
+                                     after that, Muxdock closes their shells too.",
+                                )
+                                .weak(),
+                            );
+                        }
+                        ui.add_space(8.0);
+                        if !ready.is_empty() {
+                            let waiting = ready.iter().any(|p| sent_to.contains(&p.id));
+                            ui.label(if waiting {
+                                "Shells sent “exit” that are still open (a shell with running or stopped jobs stays open; open it in a terminal to see):"
+                            } else {
+                                "Shells at a prompt (Muxdock closes these):"
+                            });
+                            for p in &ready {
+                                ui.label(format!("      {}", pane_label(p)));
+                            }
+                        }
+                        if !busy.is_empty() {
+                            ui.label("Running a program (quit it yourself):");
+                            for p in &busy {
+                                ui.label(format!("      {}: {}", pane_label(p), p.command));
+                            }
+                        }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if *started {
+                                if ui.button("Hide").on_hover_text("Close this dialog. Shells left after this are not closed.").clicked() {
+                                    cancel = true;
+                                }
+                                if danger(ui, "Kill session now") {
+                                    confirm = true;
+                                }
+                            } else {
+                                if ui.button("Cancel").clicked() {
+                                    cancel = true;
+                                }
+                                if ui.button("End session").clicked() || enter {
+                                    *started = true;
+                                    step_now = true;
+                                }
+                            }
+                        });
+                    }
                     Dialog::KillWindow { session, index } => {
                         let last = self.windows_of(session).len() <= 1;
                         if last {
@@ -1189,6 +1292,9 @@ impl App {
 
         if keep && open {
             self.dialog = Some(dialog);
+            if step_now {
+                self.end_session_step();
+            }
         }
     }
 
@@ -1279,7 +1385,7 @@ impl App {
                 }
                 self.apply(r, "Window created");
             }
-            Dialog::KillSession(name) => {
+            Dialog::KillSession(name) | Dialog::EndSession { name, .. } => {
                 let r = tmux::kill_session(name);
                 self.apply(r, &format!("Killed “{name}”"));
             }
@@ -1290,6 +1396,15 @@ impl App {
             }
         }
     }
+}
+
+/// How a pane is named in the "End session" dialog: its window, and the pane number if the window is split.
+fn pane_label(p: &tmux::Pane) -> String {
+    let mut s = format!("Window {} “{}”", p.window, p.window_name);
+    if p.panes_in_window > 1 {
+        s.push_str(&format!(", pane {}", p.pane_index));
+    }
+    s
 }
 
 /// Add system fonts with wide Unicode coverage (box drawing, symbols, Japanese/Chinese/Korean)
