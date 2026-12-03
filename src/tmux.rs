@@ -200,7 +200,7 @@ pub fn attach_in_terminal(name: &str, preferred: Option<&str>) -> Result<(), Str
 // ---- windows ----
 
 /// Add a window to the session. `dir` is the folder it starts in; without it tmux would use the
-/// folder Muxdock itself was started from (the home folder when launched from a menu).
+/// folder Project Drawers itself was started from (the home folder when launched from a menu).
 pub fn new_window(session: &str, name: Option<&str>, dir: Option<&str>) -> Result<(), String> {
     // A trailing colon means "the next free window index in this session".
     let target = format!("{session}:");

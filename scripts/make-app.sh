@@ -1,16 +1,16 @@
 #!/bin/sh
-# Build a double-clickable Muxdock.app in target/ (macOS only).
+# Build a double-clickable ProjectDrawers.app in target/ (macOS only).
 set -e
 cd "$(dirname "$0")/.."
 cargo build --release
-APP=target/Muxdock.app
+APP=target/ProjectDrawers.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp target/release/muxdock "$APP/Contents/MacOS/muxdock"
+cp target/release/project-drawers "$APP/Contents/MacOS/project-drawers"
 
 # App icon: build an .icns from the PNG with the tools that ship with macOS.
 mkdir -p "$APP/Contents/Resources"
-ICONSET=target/muxdock.iconset
+ICONSET=target/project-drawers.iconset
 rm -rf "$ICONSET"; mkdir -p "$ICONSET"
 for size in 16 32 128 256 512; do
   sips -z $size $size assets/icon-512.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
@@ -19,23 +19,23 @@ sips -z 32 32 assets/icon-512.png --out "$ICONSET/icon_16x16@2x.png" >/dev/null
 sips -z 64 64 assets/icon-512.png --out "$ICONSET/icon_32x32@2x.png" >/dev/null
 sips -z 256 256 assets/icon-512.png --out "$ICONSET/icon_128x128@2x.png" >/dev/null
 sips -z 512 512 assets/icon-512.png --out "$ICONSET/icon_256x256@2x.png" >/dev/null
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/muxdock.icns"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/project-drawers.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Muxdock</string>
-  <key>CFBundleDisplayName</key><string>Muxdock</string>
-  <key>CFBundleIdentifier</key><string>com.markkimura.muxdock</string>
+  <key>CFBundleName</key><string>Project Drawers</string>
+  <key>CFBundleDisplayName</key><string>Project Drawers</string>
+  <key>CFBundleIdentifier</key><string>com.markkimura.project-drawers</string>
   <key>CFBundleVersion</key><string>0.1.0</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleExecutable</key><string>muxdock</string>
-  <key>CFBundleIconFile</key><string>muxdock</string>
+  <key>CFBundleExecutable</key><string>project-drawers</string>
+  <key>CFBundleIconFile</key><string>project-drawers</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSAppleEventsUsageDescription</key><string>Muxdock opens tmux sessions in Terminal or iTerm.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Project Drawers opens tmux sessions in Terminal or iTerm.</string>
 </dict>
 </plist>
 PLIST

@@ -83,8 +83,8 @@ impl App {
             settings: projects::load_settings(),
             expanded_size: EXPANDED_SIZE,
             list_width: DEFAULT_LIST_WIDTH,
-            // MUXDOCK_EXPANDED=1 starts with the preview panel open.
-            detail_open: std::env::var("MUXDOCK_EXPANDED").map(|v| v == "1").unwrap_or(false),
+            // PROJECT_DRAWERS_EXPANDED=1 starts with the preview panel open.
+            detail_open: std::env::var("PROJECT_DRAWERS_EXPANDED").map(|v| v == "1").unwrap_or(false),
             ..Default::default()
         }
     }
@@ -500,7 +500,7 @@ impl App {
         }
         if ui
             .button("⏻  End session…")
-            .on_hover_text("Close each window normally: Muxdock types “exit” into the shells, and you quit other programs yourself")
+            .on_hover_text("Close each window normally: Project Drawers types “exit” into the shells, and you quit other programs yourself")
             .clicked()
         {
             self.dialog = Some(Dialog::EndSession { name: name.into(), started: false, sent_to: HashSet::new() });
@@ -1215,9 +1215,9 @@ impl App {
                             ui.label(format!("End the session “{name}” by closing each window normally?"));
                             ui.label(
                                 egui::RichText::new(
-                                    "Muxdock types “exit” into each shell that is waiting at its prompt. \
+                                    "Project Drawers types “exit” into each shell that is waiting at its prompt. \
                                      Other programs keep running until you quit them; \
-                                     after that, Muxdock closes their shells too.",
+                                     after that, Project Drawers closes their shells too.",
                                 )
                                 .weak(),
                             );
@@ -1228,7 +1228,7 @@ impl App {
                             ui.label(if waiting {
                                 "Shells sent “exit” that are still open (a shell with running or stopped jobs stays open; open it in a terminal to see):"
                             } else {
-                                "Shells at a prompt (Muxdock closes these):"
+                                "Shells at a prompt (Project Drawers closes these):"
                             });
                             for p in &ready {
                                 ui.label(format!("      {}", pane_label(p)));
@@ -1565,12 +1565,12 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Muxdock")
+            .with_title("Project Drawers")
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
                     .expect("the bundled icon is a valid PNG"),
             )
-            .with_inner_size(if std::env::var("MUXDOCK_EXPANDED").map(|v| v == "1").unwrap_or(false) {
+            .with_inner_size(if std::env::var("PROJECT_DRAWERS_EXPANDED").map(|v| v == "1").unwrap_or(false) {
                 [EXPANDED_SIZE.x, EXPANDED_SIZE.y]
             } else {
                 [DEFAULT_LIST_WIDTH + TAB_WIDTH, EXPANDED_SIZE.y]
@@ -1579,7 +1579,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "muxdock",
+        "project-drawers",
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);

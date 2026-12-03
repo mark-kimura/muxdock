@@ -33,12 +33,12 @@ impl Project {
     }
 }
 
-/// The config folder: `$MUXDOCK_CONFIG_DIR` if set, else `~/.config/muxdock`.
+/// The config folder: `$PROJECT_DRAWERS_CONFIG_DIR` if set, else `~/.config/project-drawers`.
 pub fn config_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("MUXDOCK_CONFIG_DIR") {
+    if let Some(d) = std::env::var_os("PROJECT_DRAWERS_CONFIG_DIR") {
         return PathBuf::from(d);
     }
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("muxdock")
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("project-drawers")
 }
 
 pub fn config_path() -> PathBuf {

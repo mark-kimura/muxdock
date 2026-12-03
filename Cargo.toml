@@ -1,10 +1,10 @@
 [package]
-name = "muxdock"
+name = "project-drawers"
 version = "0.1.0"
 edition = "2024"
 description = "A small desktop board for your projects: start, preview and manage a tmux session in each one, no tmux shortcuts needed"
 license = "MIT"
-repository = "https://github.com/mark-kimura/muxdock"
+repository = "https://github.com/mark-kimura/project-drawers"
 keywords = ["tmux", "gui", "egui", "claude-code", "terminal"]
 categories = ["command-line-utilities", "gui"]
 
